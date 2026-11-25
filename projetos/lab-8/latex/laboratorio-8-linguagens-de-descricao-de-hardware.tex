@@ -1,0 +1,318 @@
+\documentclass[report, 12pt]{uftreport}
+
+\usepackage{amsmath}
+\usepackage{tikz-timing}
+\usetikzlibrary{automata, positioning, arrows.meta}
+
+\title{Laboratório 8 -- Máquinas de Estados e Controlador VGA}
+
+\author{Pedro Lucas}{Moreira}
+
+\advisor{Prof.}{Tiago}{Almeida}{}
+
+\department{CC}
+\class{Linguagens de Descrição de Hardware -- 2026/2}
+
+\date{24}{11}{2026}
+
+\keyword{VHDL}
+\keyword{Máquina de Estados}
+\keyword{Mealy}
+\keyword{Moore}
+\keyword{VGA}
+
+\begin{document}
+
+\frontmatter
+\maketitle
+\makefrontpage
+
+\mainmatter
+\ChapterStart{first}{Questão 1 -- Máquina de Estados por Tabela}
+
+\chapter{Questão 1 -- Máquina de Estados por Tabela}
+
+A máquina possui as entradas \texttt{Reset}, \texttt{Clock} e $w$ e a saída $z$. Na tabela de estados do enunciado (Tabela~\ref{tab:q1-estados}), a saída $z$ é dada junto de cada transição, ou seja, depende do estado atual \emph{e} da entrada $w$. Trata-se, portanto, de uma \textbf{máquina de Mealy}.
+
+\begin{table}[htb]
+  \centering
+  \caption{Tabela de estados da Questão 1.}
+  \label{tab:q1-estados}
+  \begin{tabular}{c|cc|cc}
+    \toprule
+    \multirow{2}{*}{Estado atual} & \multicolumn{2}{c|}{$w = 0$} & \multicolumn{2}{c}{$w = 1$} \\
+     & Próximo & $z$ & Próximo & $z$ \\
+    \midrule
+    A & C & 1 & B & 1 \\
+    B & D & 1 & C & 0 \\
+    C & B & 0 & C & 0 \\
+    D & A & 0 & C & 1 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Item (a) -- Implementação em VHDL}
+
+A descrição separa a máquina em dois processos:
+
+\begin{itemize}
+  \item \texttt{reg\_state}: registrador de estado. O \texttt{Reset} é assíncrono e leva ao estado A; na borda de subida do clock o estado atual recebe o próximo estado.
+  \item \texttt{comb}: lógica combinacional que, a partir do estado atual e de $w$, calcula o próximo estado e a saída $z$, seguindo a Tabela~\ref{tab:q1-estados} linha por linha.
+\end{itemize}
+
+Arquivo \texttt{a.vhd}:
+
+\lstinputlisting[language=VHDL]{../01/a.vhd}
+
+\section{Item (b) -- Simulação}
+
+O \textit{testbench} gera um clock de 10~ns, mantém o \texttt{Reset} ativo nos dois primeiros ciclos e depois aplica uma sequência de valores de $w$ que percorre as oito transições da tabela. No fim, o \texttt{Reset} é ativado de novo para conferir o retorno ao estado A. A entrada $w$ é alterada sempre no meio do período, longe da borda de subida do clock.
+
+Arquivo \texttt{b.vhd}:
+
+\lstinputlisting[language=VHDL]{../01/b.vhd}
+
+A Figura~\ref{fig:onda-q1} mostra a forma de onda obtida no ModelSim (as linhas verticais marcam as bordas de subida do clock). A linha \texttt{estado} é o sinal interno \texttt{state\_now}.
+
+\begin{figure}[htb]
+  \centering
+  \input{figuras/onda_q1.tex}
+  \caption{Forma de onda da simulação da Questão 1 (10~ns por período de clock).}
+  \label{fig:onda-q1}
+\end{figure}
+
+Como a máquina é de Mealy, $z$ muda tanto na borda do clock (quando o estado muda) quanto no instante em que $w$ muda. O valor de $z$ correspondente a uma transição é o valor visto \emph{imediatamente antes} da borda de subida. Lendo a forma de onda dessa forma, a sequência obtida é:
+
+\begin{table}[htb]
+  \centering
+  \caption{Transições observadas na simulação da Questão 1.}
+  \label{tab:q1-sim}
+  \begin{tabular}{cccc}
+    \toprule
+    Estado & $w$ & $z$ & Próximo estado \\
+    \midrule
+    A & 1 & 1 & B \\
+    B & 0 & 1 & D \\
+    D & 0 & 0 & A \\
+    A & 0 & 1 & C \\
+    C & 1 & 0 & C \\
+    C & 0 & 0 & B \\
+    B & 1 & 0 & C \\
+    C & 0 & 0 & B \\
+    B & 0 & 1 & D \\
+    D & 1 & 1 & C \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Todas as linhas coincidem com a Tabela~\ref{tab:q1-estados}, e o \texttt{Reset} em 120~ns leva a máquina de volta ao estado A sem esperar o clock.
+
+\section{Item (c) -- Síntese e programação da FPGA}
+
+Para a placa foi criada uma entidade de topo, \texttt{lab8\_01}, que instancia a máquina e a liga às chaves, ao botão e ao LED. O clock é dado manualmente pelo botão \texttt{KEY0}, para que cada transição possa ser observada no LED. Como os botões da DE1 são ativos em nível baixo, o clock é \texttt{not KEY(0)}: o estado avança no momento em que o botão é apertado.
+
+\begin{table}[htb]
+  \centering
+  \caption{Mapeamento de entradas e saídas na DE1 (Questões 1 e 2).}
+  \label{tab:pinos-fsm}
+  \begin{tabular}{lll}
+    \toprule
+    Sinal da placa & Sinal da máquina & Pino \\
+    \midrule
+    \texttt{SW[0]}  & \texttt{Reset} & \texttt{L22} \\
+    \texttt{SW[1]}  & $w$            & \texttt{L21} \\
+    \texttt{KEY[0]} & \texttt{Clock} & \texttt{R22} \\
+    \texttt{LEDR[0]} & $z$           & \texttt{R20} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Arquivo \texttt{c.vhd}:
+
+\lstinputlisting[language=VHDL]{../01/c.vhd}
+
+O projeto foi compilado com o \texttt{compile.tcl} (\texttt{quartus\_sh -t compile.tcl}) sem erros, ocupando 5 elementos lógicos e 4 registradores. Na placa, por ser uma máquina de Mealy, o LED $z$ responde imediatamente à chave $w$, mesmo sem apertar o botão de clock.
+
+\chapter{Questão 2 -- Máquina de Estados por Diagrama}
+
+Nesta questão a máquina é dada por um diagrama de estados (Figura~\ref{fig:q2-diagrama}). Cada estado traz o valor de $z$ dentro do círculo, ou seja, a saída depende \emph{apenas} do estado atual: é uma \textbf{máquina de Moore}, com $z = 1$ somente no estado B.
+
+\begin{figure}[htb]
+  \centering
+  \begin{tikzpicture}[->, >={Stealth[round]}, node distance=3.2cm, every state/.style={minimum size=1.4cm}, auto]
+    \node[state, initial above, initial text=Reset] (A) {$A/z{=}0$};
+    \node[state, right=of A] (B) {$B/z{=}1$};
+    \node[state, below=2.2cm of B] (C) {$C/z{=}0$};
+    \node[state, below=2.2cm of A] (D) {$D/z{=}0$};
+    \path
+      (A) edge node {$w{=}1$} (B)
+      (B) edge node {$w{=}0$} (C)
+      (C) edge node {$w{=}1$} (D)
+      (D) edge node {$w{=}1$} (A)
+      (A) edge[loop left] node {$w{=}0$} ()
+      (B) edge[loop right] node {$w{=}1$} ()
+      (C) edge[loop right] node {$w{=}0$} ()
+      (D) edge[loop left] node {$w{=}0$} ();
+  \end{tikzpicture}
+  \caption{Diagrama de estados da Questão 2.}
+  \label{fig:q2-diagrama}
+\end{figure}
+
+\section{Item (a) -- Implementação em VHDL}
+
+A estrutura é a mesma da Questão 1 (registrador de estado com \texttt{Reset} assíncrono e processo combinacional de próximo estado). A diferença é a saída, que agora é uma atribuição concorrente que depende só de \texttt{state\_now}.
+
+Arquivo \texttt{a.vhd}:
+
+\lstinputlisting[language=VHDL]{../02/a.vhd}
+
+\section{Item (b) -- Simulação}
+
+O \textit{testbench} segue o mesmo formato do anterior e percorre as oito transições do diagrama, incluindo os quatro laços (estado que permanece nele mesmo).
+
+Arquivo \texttt{b.vhd}:
+
+\lstinputlisting[language=VHDL]{../02/b.vhd}
+
+\begin{figure}[htb]
+  \centering
+  \input{figuras/onda_q2.tex}
+  \caption{Forma de onda da simulação da Questão 2 (10~ns por período de clock).}
+  \label{fig:onda-q2}
+\end{figure}
+
+Na Figura~\ref{fig:onda-q2} a sequência de estados é A, A, B, B, C, C, D, D, A, B, cobrindo todas as arestas do diagrama, e o \texttt{Reset} em 110~ns devolve a máquina ao estado A. Diferente da Questão 1, $z$ só muda junto com o estado, nas bordas de subida do clock, e vale 1 exatamente nos intervalos em que o estado é B.
+
+\section{Item (c) -- Síntese e programação da FPGA}
+
+O topo \texttt{lab8\_02} é idêntico ao da Questão 1, com o mesmo mapeamento de pinos (Tabela~\ref{tab:pinos-fsm}). A compilação terminou sem erros, com 4 elementos lógicos e 4 registradores. Na placa, mudar a chave $w$ não altera o LED diretamente: o LED só muda depois de apertar o botão de clock, quando a máquina entra ou sai do estado B.
+
+Arquivo \texttt{c.vhd}:
+
+\lstinputlisting[language=VHDL]{../02/c.vhd}
+
+\chapter{Questão 4 -- Bola com Rastro no VGA}
+
+O exemplo fornecido mostra uma bola percorrendo a tela e quicando nas laterais, usando o módulo \texttt{vgacon}. O \texttt{vgacon} gera os sinais de vídeo de 640$\times$480 a partir de uma memória de 128$\times$96 pixels de 3 bits (vermelho, verde e azul); quem o usa só precisa escrever na memória, com os sinais \texttt{write\_enable}, \texttt{write\_addr} e \texttt{data\_in}.
+
+O exemplo foi modificado para que:
+
+\begin{enumerate}
+  \item a bola deixe um rastro da sua cor nos pixels por onde passa;
+  \item a cada quique em uma lateral a cor mude, circulando entre as 7 cores diferentes de preto;
+  \item um \textit{push button} ligado ao sinal de reset apague a tela.
+\end{enumerate}
+
+\section{Organização do circuito}
+
+O circuito foi dividido em duas entidades, seguindo o \textit{template} fornecido:
+
+\begin{itemize}
+  \item \texttt{ball\_logic}: lógica da bola (posição, quique, cor, rastro e limpeza). Não conhece o VGA; só gera as escritas na memória. Por isso pode ser verificada inteira em simulação.
+  \item \texttt{ball\_vgacon}: entidade de topo. Gera o pulso de movimento, trata o botão e liga a \texttt{ball\_logic} ao \texttt{vgacon}.
+\end{itemize}
+
+\section{Lógica da bola}
+
+A \texttt{ball\_logic} tem dois estados: \texttt{MOVENDO} e \texttt{LIMPANDO\_TELA}.
+
+\begin{itemize}
+  \item \textbf{Rastro.} A cada pulso de \texttt{tick\_movimento}, a bola escreve na memória só o pixel da posição atual, no endereço $y \cdot 128 + x$, com a cor atual. O pixel anterior nunca é apagado, então o caminho da bola fica desenhado na tela.
+  \item \textbf{Quique.} A próxima posição é $(x + dx,\; y + dy)$, com $dx, dy \in \{-1, +1\}$. Se ela sair da tela em X, o sinal de $dx$ é invertido e a bola volta uma posição; o mesmo vale para Y.
+  \item \textbf{Cor.} A cor é um índice em uma paleta constante com as 7 cores \texttt{001} a \texttt{111} (preto, \texttt{000}, fica de fora). A cada quique o índice avança, voltando ao início depois da sétima cor. Quando a bola atinge um canto, ela quica em X e em Y no mesmo movimento; isso é contado como um único quique, e a cor avança só uma vez.
+  \item \textbf{Limpeza.} Um pulso em \texttt{limpar} leva ao estado \texttt{LIMPANDO\_TELA}, que escreve preto em um endereço por ciclo de clock, de 0 a 12.287. Ao terminar (cerca de 0{,}46~ms a 27~MHz), a bola recomeça no centro da tela, com a primeira cor. Pulsos de movimento recebidos durante a limpeza são ignorados.
+\end{itemize}
+
+Ao ligar a placa, a memória de vídeo vem com a imagem do arquivo \texttt{vga\_mem.mif}; a bola começa a andar por cima dela, e o botão apaga tudo.
+
+Arquivo \texttt{ball\_logic.vhd}:
+
+\lstinputlisting[language=VHDL]{../04/ball_logic.vhd}
+
+\section{Entidade de topo}
+
+A \texttt{ball\_vgacon} faz três coisas:
+
+\begin{itemize}
+  \item \textbf{Velocidade.} Um contador divide o clock de 27~MHz e gera um pulso de \texttt{tick\_movimento} a cada 450.000 ciclos, ou seja, 60 movimentos por segundo. O valor é um \textit{generic} (\texttt{TICKS\_POR\_MOV}), reduzido nas simulações.
+  \item \textbf{Botão.} O botão \texttt{KEY1} (ativo em nível baixo) passa por dois \textit{flip-flops} de sincronização, já que é assíncrono ao clock, e um detector de borda de descida gera um pulso de um ciclo em \texttt{limpar} a cada aperto. Manter o botão apertado não repete a limpeza.
+  \item \textbf{VGA.} O \texttt{vgacon} original é instanciado sem modificações, escrevendo na memória com o mesmo clock de 27~MHz.
+\end{itemize}
+
+Arquivo \texttt{ball\_vgacon.vhd}:
+
+\lstinputlisting[language=VHDL]{../04/ball_vgacon.vhd}
+
+\section{Verificação por simulação}
+
+\subsection{Lógica da bola}
+
+O \textit{testbench} \texttt{tb\_ball\_logic.vhd} tem um processo verificador que observa todas as escritas na memória e confere, com \textit{asserts}:
+
+\begin{itemize}
+  \item que as escritas em preto acontecem só na limpeza, em ordem, de 0 a 12.287, sem escrita colorida no meio;
+  \item que a primeira escrita depois de cada limpeza é no centro da tela, com a primeira cor;
+  \item que cada pixel do rastro é vizinho diagonal do anterior;
+  \item que a cor muda para a próxima da paleta exatamente depois de a bola tocar uma borda, e não muda em nenhum outro momento.
+\end{itemize}
+
+Os estímulos movem a bola por 300 posições, apertam o botão (enviando também pulsos de movimento durante a limpeza, que devem ser ignorados), movem por mais 300 posições, limpam de novo e movem por mais 50. Resultado no ModelSim:
+
+\begin{lstlisting}
+FIM: 2 limpezas, 650 pixels de rastro, 11 quiques (trocas de cor), 0 erro(s)
+\end{lstlisting}
+
+Para confirmar que o verificador detecta falhas, a linha que avança a cor foi alterada de propósito em uma cópia da \texttt{ball\_logic}; o \textit{testbench} acusou erro em todos os quiques.
+
+Arquivo \texttt{tb\_ball\_logic.vhd}:
+
+\lstinputlisting[language=VHDL]{../04/tb_ball_logic.vhd}
+
+A Figura~\ref{fig:rastro} foi gerada com o \textit{testbench} de demonstração fornecido (\texttt{tb\_ball\_demo\_visual.vhd}, 800 movimentos) e o \textit{script} \texttt{vcd\_to\_frames.py}, que reconstrói a memória de vídeo a partir do VCD da simulação. Cada segmento entre dois quiques tem uma cor diferente, e as 7 cores aparecem em sequência.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.75\textwidth]{figuras/rastro_bola.png}
+  \caption{Conteúdo da memória de vídeo após 800 movimentos (simulação).}
+  \label{fig:rastro}
+\end{figure}
+
+\subsection{Circuito completo}
+
+O \textit{testbench} \texttt{tb\_ball\_vgacon.vhd} simula o topo inteiro, com o \texttt{vgacon} de simulação fornecido, e conta os pixels acesos na saída de vídeo a cada quadro (cada pixel da memória vira um bloco de $5 \times 5$ pixels na tela). Com a bola andando, o número de pixels acesos cresce de um quadro para o outro (o rastro aumenta); depois de apertar o botão, ele cai, porque o rastro antigo foi apagado e só resta o que foi desenhado depois da limpeza.
+
+\begin{lstlisting}
+pixels acesos: quadro 1 = 7250, quadro 2 = 12060
+pixels acesos antes de limpar = 27585
+pixels acesos apos limpar = 7300
+\end{lstlisting}
+
+Arquivo \texttt{tb\_ball\_vgacon.vhd}:
+
+\lstinputlisting[language=VHDL]{../04/tb_ball_vgacon.vhd}
+
+\section{Síntese}
+
+O alvo \texttt{ball\_vgacon} do \texttt{compile.tcl} (\texttt{quartus\_sh -t compile.tcl ball\_vgacon}) compilou sem erros. Os pinos de vídeo são lidos do arquivo \texttt{DE1\_pin\_assignments.csv}; o clock usa \texttt{CLOCK\_27} (pino \texttt{E12}) e o botão de limpar é o \texttt{KEY1} (pino \texttt{R21}).
+
+\begin{table}[htb]
+  \centering
+  \caption{Recursos e tempo do \texttt{ball\_vgacon} (Cyclone II EP2C20F484C7).}
+  \label{tab:q4-sintese}
+  \begin{tabular}{lc}
+    \toprule
+    Elementos lógicos & 390 (2\%) \\
+    Registradores & 117 \\
+    Bits de memória & 36.864 (15\%) \\
+    PLLs & 1 \\
+    $F_{max}$ do domínio de 27~MHz & 142,5~MHz \\
+    $F_{max}$ do domínio VGA (25,2~MHz) & 37,7~MHz \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Os 36.864 bits de memória correspondem exatamente aos $128 \times 96$ pixels de 3 bits da memória de vídeo. Os dois domínios de clock têm folga em relação à frequência em que operam.
+
+\backmatter
+
+\end{document}

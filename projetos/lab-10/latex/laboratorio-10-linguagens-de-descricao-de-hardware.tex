@@ -1,0 +1,232 @@
+\documentclass[report, 12pt]{uftreport}
+
+\usepackage{amsmath}
+\usetikzlibrary{automata, positioning, arrows.meta}
+
+\title{Laboratório 10 -- Processador m1ps}
+
+\author{Pedro Lucas}{Moreira}
+
+\advisor{Prof.}{Tiago}{Almeida}{}
+
+\department{CC}
+\class{Linguagens de Descrição de Hardware -- 2026/2}
+
+\date{1}{12}{2026}
+
+\keyword{VHDL}
+\keyword{Processador m1ps}
+\keyword{Banco de Registradores}
+\keyword{Memória}
+\keyword{Máquina de Estados}
+
+\begin{document}
+
+\frontmatter
+\maketitle
+\makefrontpage
+
+\mainmatter
+\ChapterStart{first}{Questão 1 -- Banco de Registradores}
+
+\chapter{Questão 1 -- Banco de Registradores}
+
+O banco de registradores do m1ps (componente \texttt{BANK} do diagrama de blocos) foi construído a partir do banco do Laboratório 6, ajustado à interface declarada em \texttt{pack.vhd}. As especificações pedidas são:
+
+\begin{enumerate}
+  \item permitir duas leituras simultâneas;
+  \item o registrador \texttt{r0} nunca pode ter seu valor alterado;
+  \item toda leitura endereçada a \texttt{r0} retorna 0.
+\end{enumerate}
+
+\section{Implementação}
+
+O banco é um vetor de 32 registradores de \texttt{WORDSIZE} bits (\texttt{reg\_array}), endereçado por 5 bits.
+
+\begin{itemize}
+  \item \textbf{Escrita.} É síncrona: na borda de subida do \texttt{clock}, se \texttt{WR\_EN = '1'}, o registrador de endereço \texttt{WR\_ADDR} recebe \texttt{DATA\_IN}.
+  \item \textbf{Proteção de \texttt{r0}.} A condição de escrita exige também \texttt{WR\_ADDR /= 0}. Como \texttt{r0} começa em zero e nunca é escrito, as especificações 2 e 3 são atendidas juntas: \texttt{r0} vale 0 para sempre, e qualquer leitura dele devolve 0.
+  \item \textbf{Duas leituras simultâneas.} As saídas \texttt{DATA\_OUT1} e \texttt{DATA\_OUT2} são atribuições concorrentes independentes, cada uma indexada pelo seu endereço (\texttt{RD\_ADDR1} e \texttt{RD\_ADDR2}). A leitura é combinacional (assíncrona) e as duas acontecem no mesmo ciclo.
+  \item \textbf{Habilitação e \textit{reset}.} Com \texttt{RD\_EN = '0'} as duas saídas vão a zero; no processador essa entrada está fixa em \texttt{'1'}. O \texttt{clear} é assíncrono e zera todos os registradores, no mesmo estilo do \texttt{reg.vhd}.
+\end{itemize}
+
+No \texttt{processor.vhd}, os campos da instrução tipo R são ligados diretamente às portas do banco: \texttt{instruction(25 downto 21)} (Rd) em \texttt{WR\_ADDR}, \texttt{instruction(20 downto 16)} (Rs1) em \texttt{RD\_ADDR1} e \texttt{instruction(15 downto 11)} (Rs2) em \texttt{RD\_ADDR2}.
+
+Arquivo \texttt{bank.vhd}:
+
+\lstinputlisting[language=VHDL]{codigo/bank.vhd}
+
+\chapter{Questão 2 -- Memória}
+
+A mesma entidade \texttt{memory} é instanciada duas vezes no processador, com papéis diferentes:
+
+\begin{itemize}
+  \item \textbf{IM} (memória de instruções): só leitura. A entrada \texttt{we} é ligada a \texttt{'0'} e o conteúdo vem de \texttt{fibonacci.mif}.
+  \item \textbf{DM} (memória de dados): leitura e escrita. O \texttt{we} vem do sinal \texttt{DM\_Wr} da UC e o conteúdo inicial vem de \texttt{dmemory.mif}.
+\end{itemize}
+
+Por limitação de recursos da DE1, o espaço de endereços das duas memórias é de 128 palavras de 32 bits (\texttt{BITS\_OF\_ADDR = 7}), e não 1024.
+
+\section{Escolha da base: \texttt{ram\_generica} e \texttt{ram\_256x32}}
+
+O Laboratório 9 (Questão 1) deixou dois arquivos de memória. Os dois foram comparados com a interface do \texttt{pack.vhd}:
+
+\begin{table}[htb]
+  \centering
+  \caption{Comparação entre as memórias do Laboratório 9 e a interface do m1ps.}
+  \label{tab:q2-comparacao}
+  \begin{tabular}{p{3.2cm}p{4.6cm}p{5.2cm}}
+    \toprule
+    & \texttt{ram\_generica} & \texttt{ram\_256x32} \\
+    \midrule
+    Leitura & assíncrona & assíncrona \\
+    Escrita & síncrona, com \texttt{WrEn} & síncrona, com \texttt{WrEn} \\
+    Tamanho & genérico (\texttt{ADDR\_WIDTH}) & fixo, endereço de 10 bits \\
+    Organização & um vetor de palavras & 2 bancos $\times$ 4 RAMs de 8 bits \\
+    Carga de \texttt{.mif} & não tem & inviável (palavra dividida em 4 RAMs) \\
+    Fora da faixa & -- & saída em \texttt{'Z'} (\textit{tri-state} interno) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+O \texttt{ram\_256x32} é redundante para este laboratório. Ele monta 256 palavras de 32 bits a partir de RAMs de 128 bytes, e com o endereço de 7 bits só o primeiro banco seria usado: o segundo banco, a decodificação de \texttt{Address(9 downto 7)} e o multiplexador de saída virariam lógica morta. Além disso, dividir cada palavra em quatro RAMs de um byte impede carregar o \texttt{fibonacci.mif}, que guarda palavras de 32 bits.
+
+O \texttt{ram\_generica} já tem o comportamento pedido (escrita síncrona, leitura assíncrona, tamanho parametrizado), então foi usado como base. As mudanças feitas foram:
+
+\begin{itemize}
+  \item nome da entidade, \textit{generics} e portas renomeados para os do \texttt{pack.vhd} (\texttt{WORDSIZE}, \texttt{BITS\_OF\_ADDR}, \texttt{we}, \texttt{datain}, \texttt{dataout});
+  \item novo \textit{generic} \texttt{MIF\_FILE} e atributo \texttt{ram\_init\_file} no sinal \texttt{ram}, para que o Quartus carregue o conteúdo inicial do arquivo \texttt{.mif}. Sem isso a IM começaria toda zerada, e a palavra zero é decodificada como \texttt{lw}.
+\end{itemize}
+
+Arquivo \texttt{memory.vhd}:
+
+\lstinputlisting[language=VHDL]{codigo/memory.vhd}
+
+\section{Resultado da síntese}
+
+O relatório de síntese do Quartus mostra que as duas instâncias foram tratadas de forma diferente:
+
+\begin{itemize}
+  \item \textbf{IM}: o \texttt{processor.vhd} registra o endereço antes da memória (sinal \texttt{pc\_out\_sync}). Com o endereço registrado, a leitura fica efetivamente síncrona e o Quartus inferiu um bloco \texttt{altsyncram} (memória M4K dedicada), com \texttt{INIT\_FILE = fibonacci.mif}.
+  \item \textbf{DM}: o endereço vem direto de \texttt{RSource1}, sem registro. A leitura é assíncrona e o Quartus implementou a memória em registradores lógicos (``\textit{uninferred due to asynchronous read logic}''). É por isso que o tamanho precisou cair para 128 palavras.
+\end{itemize}
+
+\chapter{Questão 7 -- Implementação da Instrução HALT}
+
+A instrução HALT deve parar o processador: ao ser executada, a máquina de estados fica presa no ciclo de execução, e só um \textit{reset} externo faz o processador voltar a executar, com $\text{PC} = 0$. A especificação é:
+
+\begin{itemize}
+  \item \textit{opcode}: \texttt{011000};
+  \item instrução: \texttt{0x60000000}.
+\end{itemize}
+
+\section{Unidade de controle: \texttt{UC\_halt.vhd}}
+
+A UC original recebe só 3 bits de \textit{opcode} (\texttt{instruction(31 downto 29)}). O HALT tem os 3 bits superiores iguais a \texttt{011}, que já são usados por outro \textit{opcode}, então esses 3 bits não bastam para reconhecê-lo. A \texttt{UC\_halt} passa a receber 6 bits:
+
+\begin{itemize}
+  \item os 3 bits superiores, \texttt{instruction(5 downto 3)}, continuam no mesmo \texttt{CASE} da UC original e decodificam as instruções existentes exatamente como antes;
+  \item no fim do estado \texttt{EX}, se os 6 bits forem \texttt{011000}, o próximo estado é o próprio \texttt{EX}; para qualquer outra instrução, é \texttt{FETCH}, como antes.
+\end{itemize}
+
+No caso \texttt{"011"} nenhum sinal de controle é ativado. Enquanto a máquina fica em \texttt{EX}, todos os sinais são zerados a cada borda de clock: \texttt{IR\_Ld} e \texttt{PC\_Inc} não são mais ativados, então o PC e o IR param de mudar, e nada é escrito no banco nem na memória. A única saída desse estado é o \texttt{clear} (\textit{reset}), que é assíncrono e leva a UC para \texttt{FETCH}; o mesmo \textit{reset} zera o PC, então a execução recomeça do endereço 0.
+
+\begin{figure}[htb]
+  \centering
+  \begin{tikzpicture}[->, >={Stealth[round]}, node distance=2.4cm, every state/.style={minimum size=1.6cm}, auto]
+    \node[state, initial, initial text=reset] (F) {FETCH};
+    \node[state, right=of F] (D) {DECODE};
+    \node[state, right=of D] (E) {EX};
+    \path
+      (F) edge node {} (D)
+      (D) edge node {} (E)
+      (E) edge[bend left=35] node {opcode $\neq$ \texttt{011000}} (F)
+      (E) edge[loop right] node[align=left] {opcode $=$\\\texttt{011000}} ();
+  \end{tikzpicture}
+  \caption{Máquina de estados da \texttt{UC\_halt}. Só o \textit{reset} tira a máquina do laço em EX.}
+  \label{fig:q7-uc}
+\end{figure}
+
+Arquivo \texttt{UC\_halt.vhd}:
+
+\lstinputlisting[language=VHDL]{codigo/UC_halt.vhd}
+
+\section{Processador: \texttt{processor\_halt.vhd}}
+
+O \texttt{processor.vhd} foi copiado para \texttt{processor\_halt.vhd}. As mudanças são o nome da entidade (\texttt{processor\_halt}) e a instância da UC, que agora usa a \texttt{UC\_halt} com o sinal \texttt{instruction} de 6 bits. O restante do caminho de dados não mudou.
+
+\begin{lstlisting}[language=VHDL]
+UC_inst : entity work.UC_halt(Behavior)
+    port map (
+        clear       => reset,
+        clock       => clock,
+        instruction => ir_out(31 downto 26),
+        ...
+\end{lstlisting}
+
+\section{Topo: \texttt{mM\_toplevel\_halt.vhd}}
+
+Da mesma forma, o \texttt{mM\_toplevel.vhd} foi copiado para \texttt{mM\_toplevel\_halt.vhd}, trocando o nome da entidade e a instância do processador para \texttt{processor\_halt}. A ligação com o monitor \texttt{mM} e com a placa não mudou.
+
+Arquivo \texttt{mM\_toplevel\_halt.vhd}:
+
+\lstinputlisting[language=VHDL]{codigo/mM_toplevel_halt.vhd}
+
+\section{Programa: \texttt{fibonacci.m1ps}}
+
+O programa original termina com \texttt{j fib}, ou seja, volta ao início e roda para sempre. A instrução \texttt{halt} foi colocada depois do laço de impressão (\texttt{print}) e antes do \texttt{j fib}: o processador calcula a sequência, imprime os valores e para. Como o \texttt{halt} entrou depois de todos os rótulos, nenhum endereço de desvio mudou.
+
+\begin{lstlisting}
+print:
+    lw r20, r4
+    out r20
+    add r4, r4, r30
+    sub r31, r31, r30
+    brnn print
+    halt
+    j fib
+\end{lstlisting}
+
+A diretiva \texttt{DEPTH} do cabeçalho também foi trocada de 1024 para 128, para que o \texttt{.mif} gerado tenha o mesmo tamanho da memória. O \texttt{fibonacci.mif} foi gerado de novo com o montador fornecido:
+
+\begin{lstlisting}
+python3 m1ps_montador.py fibonacci.m1ps > fibonacci.mif
+\end{lstlisting}
+
+Em relação ao arquivo anterior, a única diferença é a instrução nova no endereço 27:
+
+\begin{lstlisting}
+27 : 01100000000000000000000000000000;
+28 : 11111100000000000000000000000000;
+[29..127] : 00000000000000000000000000000000;
+\end{lstlisting}
+
+O processador original (\texttt{processor.vhd}) não reconhece o HALT. Para ele, o \textit{opcode} \texttt{011} não ativa nenhum sinal, então a instrução funciona como um NOP e o mesmo \texttt{.mif} continua servindo para o \texttt{mM\_toplevel}.
+
+\section{Síntese}
+
+O alvo \texttt{mM\_toplevel\_halt} foi compilado no Quartus II 13.0sp1 com o \texttt{compile.tcl} (\texttt{quartus\_sh -t compile.tcl mM\_toplevel\_halt}), sem erros. A lista de fontes desse alvo foi corrigida: ela incluía um \texttt{decoder\_7seg\_hex.vhd} que não existe na pasta e não é usado pelo topo.
+
+\begin{table}[htb]
+  \centering
+  \caption{Recursos e tempo do \texttt{mM\_toplevel\_halt} (Cyclone II EP2C20F484C7).}
+  \label{tab:q7-sintese}
+  \begin{tabular}{lc}
+    \toprule
+    Elementos lógicos & 10.171 (54\%) \\
+    Registradores & 6.309 \\
+    Bits de memória & 69.632 (29\%) \\
+    Pinos & 47 (15\%) \\
+    $F_{max}$ do clock do processador (\texttt{KEY[0]}) & 45,58~MHz \\
+    $F_{max}$ do clock do monitor & 78,73~MHz \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+O aviso ``\textit{Timing requirements not met}'' vem da falta de um arquivo \texttt{.sdc}: sem restrições, o TimeQuest usa um período padrão de 1~ns. Na prática o processador é avançado manualmente pelo botão \texttt{KEY0}, muito abaixo dos 45~MHz suportados.
+
+Na placa, \texttt{KEY0} avança um ciclo de clock (cada instrução leva três: busca, decodificação e execução) e \texttt{KEY3} faz o \textit{reset}. O comportamento esperado é que, depois do HALT, o PC fique parado no endereço seguinte ao do HALT (o PC é incrementado na busca) mesmo com novos toques em \texttt{KEY0}, e só volte a avançar depois de \texttt{KEY3}, recomeçando do endereço 0.
+
+\backmatter
+
+\end{document}
